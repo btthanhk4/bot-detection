@@ -263,7 +263,48 @@ def forgery_codes(payload: dict, automation_evidence: dict, *, desktop: bool) ->
     if (desktop and _claims_chrome_before_ua_hints(str(fingerprint.get("userAgent") or ""))
             and page_exposes_ua_hints(payload)):
         codes.append("ANACHRONISTIC_UA")
+    if ios_tls_mismatch(payload):
+        codes.append("TLS_STACK_MISMATCH")
     return codes
+
+
+# Policy 53: the first TLS 1.2 suite a ClientHello offers. Apple's stack (every iOS browser, by App Store rule:
+# Safari, Chrome, Firefox, in-app WKWebViews) offers ECDHE-ECDSA-AES256-GCM-SHA384 first; BoringSSL (Chrome,
+# Android WebView, Go/uTLS clones) offers AES-128-GCM first, or ChaCha20 first on phones without AES hardware.
+_APPLE_FIRST_SUITE = "ECDHE-ECDSA-AES256-GCM-SHA384"
+_NON_APPLE_FIRST_SUITES = ("ECDHE-ECDSA-AES128-GCM-SHA256", "ECDHE-ECDSA-CHACHA20-POLY1305")
+_IOS_UA = re.compile(r"\((?:iPhone|iPad|iPod)[;)]")
+
+
+def tls_stack(tls) -> str:
+    """'apple', 'other_stack' (a recognised non-Apple stack), or 'unknown' (no summary, or an order not recognised)."""
+    if not isinstance(tls, dict):
+        return "unknown"
+    suites = [s for s in str(tls.get("ciphers") or "").split(":") if s and not s.startswith("TLS_")]
+    if not suites:
+        return "unknown"
+    if suites[0] == _APPLE_FIRST_SUITE:
+        return "apple"
+    return "other_stack" if suites[0] in _NON_APPLE_FIRST_SUITES else "unknown"
+
+
+def ios_tls_mismatch(payload: dict) -> bool:
+    """Policy 53: a user agent claiming iOS whose telemetry arrived over a TLS stack that is recognisably not Apple's.
+
+    The gateway reads the ClientHello itself, so no script in the page can change it. On iOS every browser must use
+    WebKit and Apple's network stack; an "iPhone" that negotiates like Chrome on Android or a Go client is another
+    device. Production (20-29 Nov 2026, 5,502 sessions with a TLS summary): 189 iOS sessions over Apple's stack
+    (181 HUMAN, Fingerprint flagged 0 of 122, the author's iPhone among them) and 51 over another stack (Fingerprint
+    flagged 33 of 33; 5 were HUMAN). A company proxy that re-terminates TLS would also cause it, so alone it only
+    withholds HUMAN; with another contradiction it convicts (forged_browser_v1). Only a recognised non-Apple first
+    suite counts: an order never seen (a future Apple release) is not judged."""
+    if not isinstance(payload, dict):
+        return False
+    fingerprint = payload.get("fingerprint") if isinstance(payload.get("fingerprint"), dict) else {}
+    if not _IOS_UA.search(str(fingerprint.get("userAgent") or "")):
+        return False
+    headers = payload.get("_server_headers") if isinstance(payload.get("_server_headers"), dict) else {}
+    return tls_stack(headers.get("tls_client")) == "other_stack"
 
 
 def model_memory_mismatch(payload: dict) -> bool:

@@ -186,7 +186,7 @@ def test_release_fixtures(index):
 def test_release_gate_counts():
     gate = validate_client_forgery_rules(detector())
     assert gate == CLIENT_FORGERY_RULE_GATE
-    assert (gate["final_cases"], gate["insufficient_cases"]) == (47, 12)  # policy 52: five Client Hints cases
+    assert (gate["final_cases"], gate["insufficient_cases"]) == (53, 12)  # policy 53: six TLS stack cases
 
 
 def test_two_contradictions_convict():

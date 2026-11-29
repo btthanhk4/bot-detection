@@ -1144,6 +1144,18 @@ def _with_ua_hints(payload, hints=None):
 # Policy 26 fixtures: (verdict, decision state, decision basis, payload). A session with
 # too little input stays insufficient, unless the browser contradicts itself: then it is
 # a final SUSPECT. A cloud address alone is not a contradiction.
+# Policy 53: TLS ClientHello summaries as the gateway reports them (GREASE removed). Apple's stack offers AES-256 first
+# among the TLS 1.2 suites (the author's iPhone, Safari and Chrome on iOS 18); BoringSSL offers AES-128 first.
+_APPLE_TLS = {"ciphers": "TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:"
+                         "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-ECDSA-CHACHA20-POLY1305",
+              "curves": "X25519:prime256v1:secp384r1:secp521r1", "protocol": "TLSv1.3", "signature": "d92c647f6b066d26"}
+_BORINGSSL_TLS = {"ciphers": "TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:"
+                             "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384",
+                  "curves": "X25519MLKEM768:X25519:prime256v1:secp384r1", "protocol": "TLSv1.3",
+                  "signature": "0e964398d727fee7"}
+_UNSEEN_TLS = {"ciphers": "TLS_AES_256_GCM_SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES256-GCM-SHA384",
+               "curves": "X25519", "protocol": "TLSv1.3", "signature": "0000000000000000"}
+
 CLIENT_FORGERY_CASES = (
     ("SUSPECT", "FINAL", "client_forgery", _deferred(signals={"webdriverPatched": True})),
     ("SUSPECT", "FINAL", "client_forgery", _deferred(signals={"webdriverDeleted": True})),
@@ -1285,6 +1297,21 @@ CLIENT_FORGERY_CASES = (
     ("HUMAN", "FINAL", None, _desktop(signals={"uaHintsMismatch": True})),
     ("SUSPECT", "FINAL", None, _phone(_ANDROID10, "Linux armv81", _ADRENO, [], memory=4, cores=8,
                                       signals={"uaHintsMismatch": True}, worker={"rendererMismatch": True})),
+    # Policy 53: an "iPhone" whose telemetry arrived over a TLS stack that is not Apple's withholds HUMAN, and convicts
+    # with another contradiction. Apple's own stack, an order never seen, Android over BoringSSL and an iPad asking for
+    # the desktop site (a Mac user agent) are not judged.
+    ("HUMAN", "FINAL", "mobile_clean_environment", _phone(_IOS18, "iPhone", "Apple GPU", _IOS_HAND,
+                                                          headers={"tls_client": _APPLE_TLS})),
+    ("SUSPECT", "FINAL", "mobile_risk", _phone(_IOS18, "iPhone", "Apple GPU", _IOS_HAND,
+                                               headers={"tls_client": _BORINGSSL_TLS})),
+    ("BOT", "FINAL", "forged_browser", _phone(_IOS18, "iPhone", "Apple GPU", _IOS_HAND, fingerprint_extra={"fontsCount": 40},
+                                              headers={"tls_client": _BORINGSSL_TLS})),
+    ("HUMAN", "FINAL", "mobile_clean_environment", _phone(_IOS18, "iPhone", "Apple GPU", _IOS_HAND,
+                                                          headers={"tls_client": _UNSEEN_TLS})),
+    ("HUMAN", "FINAL", "mobile_clean_environment", _phone(_ANDROID10, "Linux armv81", _ADRENO, _ANDROID_HAND, memory=4,
+                                                          cores=8, headers={"tls_client": _BORINGSSL_TLS})),
+    ("HUMAN", "FINAL", "mobile_clean_environment", _phone(_IPAD_DESKTOP, "MacIntel", "Apple GPU", _IOS_HAND,
+                                                          headers={"tls_client": _BORINGSSL_TLS})),
 )
 
 # Frozen gate of policy 33 (an environment family alone left a desktop without input insufficient).
@@ -1363,10 +1390,19 @@ CLIENT_FORGERY_RULE_GATE_V51 = {
     "fixture_fingerprint": "e4641fe12e4294ce93cf3510cc50898dbc78666f640f4606f1aca90983ef3f35",
 }
 
-CLIENT_FORGERY_RULE_GATE = {
+# Frozen gate of policy 52.
+CLIENT_FORGERY_RULE_GATE_V52 = {
     "rules": ["client_forgery_v1", "forged_browser_v1", "webview_webdriver_v1", "apple_synthetic_touch_v1",
               "ua_api_mismatch_v1", "platform_spoofed_v1", "desktop_fonts_v1", "desktop_evidence_v1",
               "worker_one_channel_v1", "anachronistic_ua_v1", "ua_hints_anchor_v1"],
+    "final_cases": 47, "insufficient_cases": 12, "passed": 59,
+    "fixture_fingerprint": "4543b6ae74d2633d5dc8f93c9c30479c3f0ed5bdc1e5828afe3f9b0cdb3fc707",
+}
+
+CLIENT_FORGERY_RULE_GATE = {
+    "rules": ["client_forgery_v1", "forged_browser_v1", "webview_webdriver_v1", "apple_synthetic_touch_v1",
+              "ua_api_mismatch_v1", "platform_spoofed_v1", "desktop_fonts_v1", "desktop_evidence_v1",
+              "worker_one_channel_v1", "anachronistic_ua_v1", "ua_hints_anchor_v1", "tls_stack_v1"],
     "final_cases": sum(state == "FINAL" for _, state, _, _ in CLIENT_FORGERY_CASES),
     "insufficient_cases": sum(state != "FINAL" for _, state, _, _ in CLIENT_FORGERY_CASES),
     "passed": len(CLIENT_FORGERY_CASES),

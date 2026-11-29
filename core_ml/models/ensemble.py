@@ -128,7 +128,7 @@ from core_ml.models.touch_shadow import score_touch
 # that touched the page while its motion sensor stayed silent 10 s+ (SENSORS_UNAVAILABLE) is no longer a HUMAN.
 # Policy 52: a desktop user agent its own Client Hints contradict, with a headless, GPU or permission anchor,
 # convicts (ua_hints_anchor_v1).
-DECISION_POLICY_VERSION = "52"
+DECISION_POLICY_VERSION = "53"
 EXPLICIT_AUTOMATION_RULE = "headless_ua_and_framework_v1"
 SYNTHETIC_INPUT_RULES = (SYNTHETIC_CLICK_RULE, SYNTHETIC_TYPING_RULE, SYNTHETIC_POINTER_RULE, SYNTHETIC_PATH_RULE)
 
