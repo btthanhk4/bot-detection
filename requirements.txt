@@ -7,6 +7,9 @@ pandas>=2.2.0
 pytz>=2024.1
 scipy>=1.13.0
 fastapi>=0.115.0
+# opentelemetry-api 1.46.0 (4 Dec 2026) changed get_logger(); fastapi 0.162.5's telemetry hook then fails on
+# every request (TypeError). Keep the last version CI and production ran with until fastapi catches up.
+opentelemetry-api>=1.45,<1.46
 uvicorn>=0.30.0
 pydantic>=2.9.0
 requests>=2.32.0
