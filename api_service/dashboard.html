@@ -1600,10 +1600,15 @@ body.must-change .nav-item:not([data-view="account"]), body.must-change .page-fi
           <div class="model-detail-weight" id="dWeightTabRow">Trọng số <span id="dWeightTab">--</span></div>
         </div>
         <div class="model-detail-card" id="dModelHeur">
-          <div class="model-detail-header"><div class="model-detail-name">Heuristic trình duyệt</div></div>
+          <div class="model-detail-header"><div class="model-detail-name">Đầu dò trình duyệt</div></div>
           <div class="model-detail-bar"><div class="model-detail-track"><div class="model-detail-fill" id="dBarHeur"></div></div><span class="model-detail-score" id="dScoreHeur">--</span></div>
           <div class="model-detail-weight" id="dWeightHeurRow">Trọng số <span id="dWeightHeur">--</span></div>
         </div>
+      </div>
+
+      <div class="drawer-section" id="dMethodSection">
+        <div class="drawer-section-title">Phương pháp kết luận</div>
+        <div id="dMethod" class="drawer-reasons"></div>
       </div>
 
       <div class="drawer-section" id="dReasonsSection">
@@ -2316,6 +2321,35 @@ const ANOMALY_LABELS = { UNVERIFIED_PAGE_LOAD: 'không có page token của tran
   PROFILE_AUTOMATION: 'hồ sơ trình duyệt có dấu vết tự động hóa (HeadlessChrome, webdriver trong worker)',
   NO_PAGE_PRESENCE: 'không có dấu hiệu trang từng được mở' };
 
+// DATACAT's two methods and the framework that combines them (same table as core_ml/detection_methods.py;
+// tests/test_detection_methods.py keeps the two equal). Presentation only: no verdict depends on it.
+const METHOD_OF_BASIS = {"explicit_automation": "browser_signals", "automation_marker": "browser_signals",
+  "environment_tampering": "browser_signals", "idle_cloud_browser": "browser_signals", "mobile_emulation": "browser_signals",
+  "touch_automation": "browser_signals", "non_browser_client": "browser_signals", "declared_crawler": "browser_signals",
+  "no_telemetry": "browser_signals", "forged_browser": "browser_signals", "client_forgery": "browser_signals",
+  "webview_automation": "browser_signals", "synthetic_touch": "browser_signals", "emulated_phone": "browser_signals",
+  "sensorless_phone": "browser_signals", "mobile_held_device": "browser_signals", "mobile_clean_environment": "browser_signals",
+  "mobile_light_touch": "browser_signals", "mobile_risk": "browser_signals",
+  "ensemble": "mouse_behaviour", "replayed_trajectory": "mouse_behaviour", "synthetic_input": "mouse_behaviour",
+  "no_bot_evidence": "combination", "input_anomaly": "combination"};
+const METHOD_LABELS = {browser_signals: 'Dấu hiệu trình duyệt', mouse_behaviour: 'Hành vi chuột', combination: 'Khung kết hợp'};
+const METHOD_HINTS = {
+  browser_signals: 'dấu vết tự động hóa, mâu thuẫn tự khai, chạm và cảm biến của thiết bị',
+  mouse_behaviour: 'cách con trỏ được điều khiển và hai mô hình chuột (XGBoost, BiLSTM)',
+  combination: 'phiên thiếu bằng chứng, được xếp loại theo danh sách điểm bất thường'};
+const KEYBOARD_RULES = ['synthetic_typing_v1'];
+const MOUSE_DESKTOP_CODES = ['FRAME_LOCKED_POINTER', 'SUBFRAME_POINTER_BURST', 'POINTER_API_TAMPERED', 'RANDOM_POINTER_JUMPS'];
+function methodOf(s) {
+  const bd = (s && s.breakdown) || {};
+  const basis = bd.decision_basis;
+  if (basis === 'synthetic_input' && KEYBOARD_RULES.includes(bd.automation_rule)) return 'browser_signals';
+  if (basis === 'desktop_risk') {
+    const codes = ((bd.desktop_risk || {}).codes) || [];
+    return codes.some(c => MOUSE_DESKTOP_CODES.includes(c)) ? 'mouse_behaviour' : 'browser_signals';
+  }
+  return METHOD_OF_BASIS[basis] || null;
+}
+
 // One short phrase for the table; the drawer keeps the full explanation.
 // Policy 25: a declared crawler, verified by its operator's published addresses or not.
 function crawlerLabel(crawler) {
@@ -2419,7 +2453,7 @@ function renderTrafficTable() {
       <td><span class="page-text" title="${escapeHtml(s.pageUrl || '')}">${escapeHtml(formatPageLabel(s.pageUrl))}</span>${siteName ? `<span class="geo-text">${escapeHtml(siteName)}</span>` : ''}</td>
       <td><span class="time-text">${escapeHtml(formatDuration(s))}</span></td>
       <td><span class="verdict-badge ${verdict.cls}">${verdict.label}</span></td>
-      <td><span class="reason-text" title="${escapeHtml(reason)}">${escapeHtml(reason)}</span></td>
+      <td><span class="reason-text" title="${escapeHtml(reason)}">${escapeHtml(reason)}</span>${methodOf(s) ? `<span class="geo-text">${escapeHtml(METHOD_LABELS[methodOf(s)])}</span>` : ''}</td>
       <td><div class="risk-cell ${riskLevel}"><span class="risk-meter"><i style="width:${risk == null ? 0 : risk.toFixed(1)}%"></i></span><span class="risk-pct">${risk == null ? '--' : fmtPct(risk)}</span></div></td>
       <td><div class="row-actions">
         <button class="view-btn icon-only" type="button" onclick="event.stopPropagation();selectSession(${idx});" title="Xem chi tiết" aria-label="Xem chi tiết phiên"><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
@@ -2830,6 +2864,9 @@ async function openSessionDrawer(idx, preloadedMouse = null, sessionSnapshot = n
   const noTelemetrySession = Boolean(bd.no_telemetry);
   document.getElementById('dModelSection').style.display = touchOnlySession || noTelemetrySession ? 'none' : '';
   document.getElementById('dReasonsSection').style.display = v === 'HUMAN' ? 'none' : '';
+  const method = methodOf({ breakdown: bd });
+  document.getElementById('dMethodSection').style.display = method ? '' : 'none';
+  document.getElementById('dMethod').textContent = method ? `${METHOD_LABELS[method]}: ${METHOD_HINTS[method]}` : '';
   const reasonsDiv = document.getElementById('dReasonsList');
   if (reasons.length === 0) {
     reasonsDiv.innerHTML = `<div class="reason-none">Không phát hiện bất thường nào.</div>`;
