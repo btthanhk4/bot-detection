@@ -586,9 +586,6 @@ def save_detection_result(telemetry: dict, analysis: dict) -> Optional[str]:
             "page_view_id": telemetry.get("_page_view_id"),
             # Policy 48: a verdict mapped from too little evidence (core_ml.three_verdicts).
             "verdict_mapped": bool((analysis.get("breakdown") or {}).get("three_verdicts")),
-            # DATACAT-ML shadow score (core_ml.ml_shadow): recorded for comparison only, never the verdict.
-            **({"ml_shadow": _sanitize_bson_value(analysis["ml_shadow"])}
-               if isinstance(analysis.get("ml_shadow"), dict) else {}),
         }
         # The website of the landing page: from the Origin the browser sent (the page URL picks
         # among sites sharing a domain), or unverified from a matching Referer and page. Written
