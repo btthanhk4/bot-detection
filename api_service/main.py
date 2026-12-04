@@ -62,6 +62,7 @@ from api_service.spool import TelemetrySpool
 from core_ml.features.env_features import FEATURE_NAMES as ENV_FEATURE_NAMES
 from core_ml.features.mouse_features import STATISTICAL_FEATURE_NAMES
 from core_ml.features.network import cloud_provider, crawler_operator
+from core_ml.ml_shadow import shadow_score
 from core_ml.model_bundle import (
     ModelBundleError,
     release_evidence_valid,
@@ -1512,6 +1513,16 @@ async def receive_telemetry(request: Request, background_tasks: BackgroundTasks)
             raise
         raise HTTPException(status_code=503, detail="Inference temporarily unavailable") from exc
     data.pop("_session_mouse", None)
+
+    # DATACAT-ML shadow: a research model recorded next to the rule verdict. It never changes the verdict,
+    # is never sent to the collector, and a failure only leaves an error marker (core_ml.ml_shadow).
+    shadow = await run_in_threadpool(
+        shadow_score, data, analysis,
+        ensemble_detector.lstm_model if ensemble_detector.lstm_available else None,
+        ensemble_detector.tabular_model if ensemble_detector.tabular_available else None,
+    )
+    if shadow is not None:
+        analysis["ml_shadow"] = shadow
 
     if capture is not None:
         # Attach the decision actually made for this snapshot, never a later
